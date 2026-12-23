@@ -19,6 +19,10 @@ Each dot is one of the network's 192 hidden units. It grows with how hard the un
 
 There are four goals: flood the tray by muting a single unit, stunt a tree with another, prune as many units as you can, and find the fewest bits the network survives on. The error shown is the one training minimised: squared difference from the target tree, per target cell.
 
+### Watch it learn
+
+Scrub through a real training run, from noise to tree. Every point on the curve is a saved copy of the network, and letting go plants a seed with it. Four more runs each had one thing changed: a learning rate five times higher, one a hundred times lower, no practice on young trees, or a fence around the tree during training. The game is to tell which is which from the curve, from what a seed does, and from whether a cut on a grown tree mends.
+
 ### Train it
 
 ![Left: two units switched off and the tree has exploded. Right: the same network after 34 seconds of training in the page](media/lab-train.jpg)
@@ -49,7 +53,7 @@ Four choices made it learn:
 
 - **No region mask.** Training only near the target is cheaper, but the network then reads the shape off the mask's edge and floods the grid when the mask is gone. Here every rollout runs on the full grid first, and gradients flow through exactly the cells that computed.
 - **Practice from every stage of growth.** Trees are rebuilt out to a random distance from the seed and the network has to carry on from there. Each tree's error is averaged over the cells it could reach, so a lone seed counts as much as a full crown. Without both, it learned to repair a tree but never to start one.
-- **Small steps, averaged.** At a learning rate of 2e-3 the tree kept forgetting its colours. 4e-4, plus a running average of the weights, cut the error by more than two thirds. The average is what ships.
+- **Averaged weights.** At a learning rate of 2e-3 the network lurches from one update to the next and keeps losing its colours. A running average of its weights does not: 1,000 steps into a run from scratch, the newest weights grew a spring tree with an error of 1.62, and their average one with 0.90. The average is what ships.
 - **Signals worth passing.** Ten of the private channels are trained to hold the cell's position and its distance to the surface. No cell is given these. It has to work them out from its neighbours, which is what "Show signals" displays.
 
 It was trained on an Apple M3 Pro with MLX. The hot operations are small custom Metal kernels with hand-written gradients, checked against autograd (`train/nca.py`). The page's own trainer is checked against MLX in turn: `train/slope.py` writes a reference gradient, and the two agree to about 0.01%.
@@ -64,7 +68,7 @@ cd train
 ../.venv/bin/python lab.py a         # write web/labdata.js: grows a tree without each unit in turn
 ```
 
-The weights on the page are run `a` at step 4,850. That run was warm-started from earlier experiments, so its log is not a from-scratch curve. `experiments.sh` trains one from scratch, plus four that go wrong on purpose.
+The weights on the page are run `a` at step 4,850. That run was warm-started from earlier experiments, so its log is not a from-scratch curve. `experiments.sh` trains one from scratch, plus the four that go wrong, and `snapshots.py` packs them for the page. The from-scratch run ends close to `a` (0.26, 0.13, 0.17 and 0.54 for the four seasons, against 0.18, 0.14, 0.15 and 0.66) and holds still for longer, but its colours are duller, so `a` stays.
 
 ## Files
 
@@ -75,6 +79,7 @@ The weights on the page are run `a` at step 4,850. That run was warm-started fro
 | `web/debris.js` | falling pieces, crumbling, bead physics |
 | `web/render.js` | soft shadows, voxel cone-traced light, depth of field |
 | `web/lab.js` | the lab: live weight editing, unit activity, goals |
+| `web/training.js`, `web/run-*.js` | the recorded training runs, loaded when needed |
 | `web/trainer.js` | training in the page: forward, backward and Adam, on WebGPU |
 | `web/sound.js` | every sound, synthesised from the physics |
 | `film/` | renders the video frame by frame from the same code: `npm i && npm run wide`, and `node poster.js` |

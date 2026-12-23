@@ -5,16 +5,16 @@ const FILTER = ["", ", side to side", ", bottom to top", ", front to back", ", a
 const PARTS = [[0, 15360], [15360, 18432], [18432, 18624], [18624, 19392]]; // the matrices, rounded and disturbed one at a time
 
 const STORY = { // one good run, and four with a single thing changed
-  clean: { name: "The good run", text: "Small steps, practice on trees of every age, and the whole tray open." },
-  hot: { name: "Steps too big", text: "The same recipe with a learning rate five times higher.", clue: "The error jumps about instead of settling." },
-  cold: { name: "Steps too small", text: "The same recipe with a learning rate twenty times lower.", clue: "The error is falling, but it has hardly moved." },
-  old: { name: "Never saw a young tree", text: "It practised only on finished trees, cut or whole. It never had to start one.", clue: "Compare a seed with a cut on a grown tree." },
-  fence: { name: "Trained behind a fence", text: "In training, cells could only live close to the target. Here the fence is gone.", clue: "Watch how far it spreads." },
+  clean: { name: "The good run", text: "A learning rate of 0.002, practice on trees of every age, and the whole tray open." },
+  hot: { name: "Steps too big", text: "The same recipe with a learning rate five times higher.", clue: "The curve stops early: the numbers overflowed and training was over.", why: "It kept overshooting, and at step 157 its numbers overflowed." },
+  cold: { name: "Steps too small", text: "The same recipe with a learning rate a hundred times lower.", clue: "The curve barely moves. A grown tree just stands there, and a cut never mends.", why: "It was heading the right way, a hundred times too slowly." },
+  old: { name: "Never saw a young tree", text: "It practised only on finished trees, cut or whole. It never had to start one.", clue: "It keeps a grown tree alive and mends a cut, but a seed goes nowhere.", why: "A network only learns what it practises." },
+  fence: { name: "Trained behind a fence", text: "In training, cells could only live close to the target. Here the fence is gone.", clue: "Watch how far it spreads.", why: "It let the fence do the stopping, and never learned to stop itself." },
 };
-const RATES = [1e-5, 3e-5, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2], TABS = ["units", "live"];
+const RATES = [1e-5, 3e-5, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2], TABS = ["units", "training", "live"];
 const WOUNDS = { key: "2 key units", quarter: "48 spare units", half: "96 spare units", mine: "" };
 const AXIS = (W, Y) => [0, 1, 2].map(v => `<path d="M22 ${Y(v)}H${W - 10}"/><text x="4" y="${Y(v) + 4.5}">${v}</text>`).join("") + `<text x="${W - 10}" y="${Y(2) - 5}" text-anchor="end">error</text>`;
-const WHOLE = .5; // below this error, a person would call it a tree
+const WHOLE = [.5, .5, .5, 1]; // below this error, a person would call it a tree; winter's is bare, so a few wrong cells weigh more
 
 const GOALS = { units: [
   { name: "Flood the tray", text: "A few units tell the tree when to stop. Mute the right one and it grows past 12,000 cells.",
@@ -30,10 +30,10 @@ const GOALS = { units: [
     check: L => { const r = L.result; if (r && r.error < .45 && !r.muted) L.fewest = Math.min(L.fewest, r.bits); return [(32 - L.fewest) / 24, L.fewest <= 8, r && r.bits < 32 && r.error >= .45 ? `${r.bits} bits: error ${r.error.toFixed(2)}` : L.fewest < 32 ? `Best so far: ${L.fewest} bits` : L.bits < 32 ? "Now grow a new tree." : "Move the Rounding slider."]; },
     won: "8 bits is a quarter of the memory, and it still knows how to be a tree." },
 ], training: [
-  { name: "Find the turning point", text: `Early on, a seed goes nowhere. Find the first point in the good run that grows a tree with an error under ${WHOLE.toFixed(2)}.`,
-    check: L => { const r = RUNS.clean, s = L.app.season, first = r.error.findIndex(e => e[s] < WHOLE), here = L.result && L.run === "clean" && L.at; return [here === false || here === null ? 0 : clamp(here / first, 0, 1), here === first, here === false || here === null ? "Drag the curve, then let go." : here > first ? "A tree, but not the first." : here < first ? "Not a tree yet." : ""]; },
+  { name: "Find the turning point", get text() { return `Early on, a seed goes nowhere. Find the first point in the good run that grows a tree with an error under ${WHOLE[PRUNE.season].toFixed(2)}.`; },
+    check: L => { const r = RUNS.clean, s = L.app.season, first = r.error.findIndex(e => e[s] < WHOLE[s]), here = L.result && L.run === "clean" && L.at; return [here === false || here === null ? 0 : clamp(here / first, 0, 1), here === first, here === false || here === null ? "Drag the curve, then let go." : here > first ? "A tree, but not the first." : here < first ? "Not a tree yet." : ""]; },
     won: "That's it. Before this point it was learning too; it just could not finish." },
-  { name: "Name the mistake", text: "One thing was changed in this run. Scrub through it, grow a tree, cut it, then say what went wrong.",
+  { name: "Name the mistake", text: "One thing was changed in this run. Try it on a seed and on a grown tree, cut that tree, then say what went wrong.",
     enter: L => L.deal(), check: L => [L.named.size / 4, L.named.size === 4, `${L.named.size} of 4 named`],
     won: "All four. You can now read a training run from its symptoms." },
 ], live: [
@@ -73,8 +73,9 @@ class Lab {
     S.load(w); this.app.touched = this.app.t; this.trial = null; this.result = null; this.show();
   }
   mute(u, off) { if ((this.gain[u] === 0) === off) return; this.gain[u] = off ? 0 : 1; this.sel = u; this.touchedUnit = true; this.apply(); }
-  grow() { // the standard test: one cell, 160 steps, measure
-    const A = this.app; A.frozen = false; A.debris.clear(); A.tree.clear(); A.plant(); A.touched = A.t; this.result = null; this.trial = { from: A.sim.tick }; this.show();
+  async whole() { await this.fetch("trainer.js"); this.grow(lesson(this.target, this.app.season)); } // the other test: can it look after a finished tree?
+  grow(tree) { // the standard test: one cell, 160 steps, measure
+    const A = this.app; A.frozen = false; A.debris.clear(); A.tree.clear(); A.plant(tree); A.touched = A.t; this.result = null; this.trial = { from: A.sim.tick, tree: !!tree }; this.show();
   }
   restore() {
     const A = this.app; this.stop(); this.base = this.tab === "units" || !this.open ? WEIGHTS : this.base; this.gain.fill(1); this.noise = 0; this.bits = 32; this.apply();
@@ -135,7 +136,7 @@ class Lab {
   }
   guess(k) {
     this.stop(); if (k !== this.secret) { this.verdict = `Not that one. ${STORY[this.secret].clue}`; return this.show(); }
-    this.named.add(k); const said = `Yes: ${STORY[k].name.toLowerCase()}. ${this.named.size < 4 ? "Here is another." : ""}`; this.deal(); this.verdict = said; this.show();
+    this.named.add(k); const said = `Yes: ${STORY[k].name.toLowerCase()}. ${STORY[k].why} ${this.named.size < 4 ? "Here is another." : ""}`; this.deal(); this.verdict = said; this.show();
   }
   async turn(tab) { // switch between taking it apart and watching it learn
     this.stop(); if (tab === "training") await this.fetch("training.js"); if (tab === "live") await this.fetch("trainer.js");
@@ -149,10 +150,10 @@ class Lab {
   chart() {
     const r = RUNS[this.run], good = RUNS.clean, s = this.app.season, N = good.steps.length - 1, top = 2.4, W = 376, H = 150, X = i => 22 + i / N * (W - 32), Y = e => 8 + (1 - Math.min(e, top) / top) * (H - 30);
     const line = q => q.error.map((e, i) => `${i ? "L" : "M"}${X(i).toFixed(1)} ${Y(e[s]).toFixed(1)}`).join(""), other = this.run !== "clean", at = this.at, e = r.error[at][s], end = r.error[r.error.length - 1][s];
-    const ticks = [0, 10, 100, 1000, good.steps[N]].map(v => good.steps.indexOf(v)).filter((v, i, a) => v >= 0 && a.indexOf(v) === i);
+    const mid = good.steps.indexOf(1000), ticks = [0, 100, 1000, good.steps[N]].map(v => good.steps.indexOf(v)).filter((v, i, a) => v >= 0 && a.indexOf(v) === i);
     const tick = ticks.map((i, k) => `<text x="${X(i)}" y="${H - 5}" text-anchor="${i === 0 ? "start" : i === N ? "end" : "middle"}">${good.steps[i].toLocaleString("en-US")}${k === 0 ? " steps" : ""}</text>`).join("");
     this.say("lab-chart", `<g class="grid">${AXIS(W, Y)}${tick}</g>
-      ${other ? `<path class="ref" d="${line(good)}"/><text class="name" x="${X(N) - 2}" y="${Y(good.error[N][s]) - 8}" text-anchor="end">good run</text>` : ""}
+      ${other ? `<path class="ref" d="${line(good)}"/><text class="name" x="${X(mid) + 9}" y="${Y(good.error[mid][s]) - 3}">good run</text>` : ""}
       <path class="now" d="${line(r)}"/>${this.ghost >= 0 && this.ghost !== at && r.steps[this.ghost] !== undefined ? `<circle class="ghost" cx="${X(this.ghost)}" cy="${Y(r.error[this.ghost][s])}" r="5"/>` : ""}
       <path class="hair" d="M${X(at)} 8V${H - 22}"/><circle class="dot" cx="${X(at)}" cy="${Y(e)}" r="7"/>`);
     const i = this.ghost >= 0 && r.steps[this.ghost] !== undefined ? this.ghost : at; this.say("lab-at", `<b>Step ${r.steps[i].toLocaleString("en-US")}</b>: grown from a seed, error ${r.error[i][s] > 99 ? "99+" : r.error[i][s].toFixed(2)}`);
@@ -183,7 +184,7 @@ class Lab {
     if (this.trial) {
       A.rate = this.playing || this.learning ? 60 : 40;
       if (this.progress >= 1 && S.signals < .02 || this.tab === "live" && A.tree.count > 26000) {
-        if (this.tab === "live") this.plants.push({ n: this.trial.n || 0, e: this.error() }); this.result = { error: this.error(), cells: A.tree.count, muted: this.muted, bits: this.bits, plain: this.plain }; this.trial = null; this.show(); }
+        if (this.tab === "live") this.plants.push({ n: this.trial.n || 0, e: this.error() }); this.result = this.trial.tree ? null : { error: this.error(), cells: A.tree.count, muted: this.muted, bits: this.bits, plain: this.plain }; this.trial = null; this.show(); }
     } else A.rate = A.t - A.touched < 20 ? 18 : 10;
     if (this.learning && this.coach && !this.trial && (this.rest += dt) > .5 && this.curve.length - (this.plants[this.plants.length - 1]?.n ?? 0) >= 15) { this.rest = 0; A.frozen = false; this.graft(); }
     if (this.playing && !this.trial && (this.rest += dt) > .9) { this.rest = 0; if (this.at < RUNS[this.run].steps.length - 1) this.scrub(this.run, this.at + 1, true); else { this.stop(); this.show(); } }
@@ -219,14 +220,14 @@ class Lab {
     const A = this.app, G = this.goal, list = GOALS[this.tab], n = list.indexOf(G), [p, won, msg] = G.check(this); if (won) this.done.add(G);
     const done = this.done.has(G);
     this.say("lab-goal", `<small>Goal ${n + 1} of ${list.length}</small><h3>${G.name}</h3><p>${done ? G.won : G.text}</p>`);
-    $("lab-bar").style.transform = `scaleX(${done ? 1 : clamp(p, 0, 1)})`; this.say("lab-state", this.learning ? `Training${this.curve.length ? "" : " soon"}. ${msg.startsWith("Best") ? msg : ""}` : A.frozen ? "Stopped: the tray is full." : this.trial && this.progress >= 1 && A.signals ? "Turn the signals off to measure this tree." : this.trial ? `Growing: step ${Math.round(this.progress * TRIAL)} of ${TRIAL}` : done && G.name !== "Prune the network" ? "Done" : msg);
+    $("lab-bar").style.transform = `scaleX(${done ? 1 : clamp(p, 0, 1)})`; this.say("lab-state", this.learning ? `Training${this.curve.length ? "" : " soon"}. ${msg.startsWith("Best") ? msg : ""}` : A.frozen ? "Stopped: the tray is full." : this.trial && this.progress >= 1 && A.signals ? "Turn the signals off to measure this tree." : this.trial ? `${this.trial.tree ? "Holding" : "Growing"}: step ${Math.round(this.progress * TRIAL)} of ${TRIAL}` : done && G.name !== "Prune the network" ? "Done" : msg);
     $("lab-next").textContent = n === list.length - 1 ? "First goal" : "Next goal"; $("lab-next").classList.toggle("go", done);
     this.say("lab-err", this.err === undefined ? "…" : this.err > 99 ? "99+" : this.err.toFixed(2)); this.say("lab-cells", A.tree.count.toLocaleString("en-US"));
     $("lab-hint").hidden = !G.hint || done; $("lab-hint").setAttribute("aria-pressed", this.tips.has(G));
     if (this.tab === "training") {
-      this.chart(); const game = G.enter && !done; $("lab-play").textContent = this.playing ? "Stop" : "Play it through";
+      this.chart(); const game = G.enter && !done; $("lab-play").textContent = this.playing ? "Stop" : "Play";
       for (const b of $("lab-runs").children) { b.hidden = !RUNS[b.value] || game && b.value === "clean"; b.setAttribute("aria-pressed", !game && b.value === this.run); }
-      this.say("lab-run", game ? this.verdict || "What was changed?" : STORY[this.run].text); return;
+      this.say("lab-run", this.verdict || (game ? "What was changed?" : STORY[this.run].text)); return;
     }
     if (this.tab === "live") {
       this.graph(); const go = $("live-go"); go.textContent = this.learning ? "Stop" : this.curve.length ? "Keep training" : "Start training"; $("live-again").disabled = !this.curve.length;
@@ -241,7 +242,7 @@ class Lab {
   build() {
     const el = document.createElement("aside"); el.id = "lab"; el.hidden = true; el.setAttribute("aria-label", "Lab");
     el.innerHTML = `
-      <div class="top"><div role="tablist" aria-label="Lab"><button type="button" role="tab" id="tab-units" aria-controls="lab-units" aria-selected="true">Take it apart</button><button type="button" role="tab" id="tab-training" aria-controls="lab-training" aria-selected="false" tabindex="-1" hidden>Watch it learn</button><button type="button" role="tab" id="tab-live" aria-controls="lab-live" aria-selected="false" tabindex="-1">Train it</button></div><button type="button" id="lab-close" aria-label="Close the lab"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"/></svg></button></div>
+      <div class="top"><div role="tablist" aria-label="Lab"><button type="button" role="tab" id="tab-units" aria-controls="lab-units" aria-selected="true">Take it apart</button><button type="button" role="tab" id="tab-training" aria-controls="lab-training" aria-selected="false" tabindex="-1">Watch it learn</button><button type="button" role="tab" id="tab-live" aria-controls="lab-live" aria-selected="false" tabindex="-1">Train it</button></div><button type="button" id="lab-close" aria-label="Close the lab"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"/></svg></button></div>
       <div class="goal"><div class="turn"><button type="button" id="lab-hint">Hint</button><button type="button" id="lab-next"></button></div><div id="lab-goal" aria-live="polite"></div><div class="bar"><i id="lab-bar"></i></div><div class="read"><p id="lab-state"></p><dl><div><dt>Error</dt><dd id="lab-err"></dd></div><div><dt>Cells</dt><dd id="lab-cells"></dd></div></dl></div></div>
       <section id="lab-units" role="tabpanel" aria-labelledby="tab-units"><canvas id="lab-grid" tabindex="0" role="application" aria-label="The 192 hidden units. Arrow keys move, Enter mutes or unmutes."></canvas>
       <p id="lab-unit" aria-live="polite"></p>
@@ -256,7 +257,7 @@ class Lab {
         <p id="lab-at"></p>
         <div id="lab-runs" class="picks" role="group" aria-label="Training run">${Object.entries(STORY).map(([k, v]) => `<button type="button" value="${k}">${v.name}</button>`).join("")}</div>
         <p id="lab-run" aria-live="polite"></p>
-        <div class="acts"><button type="button" id="lab-again" class="go">Grow from a seed</button><button type="button" id="lab-play"></button></div>
+        <div class="acts"><button type="button" id="lab-again" class="go">From a seed</button><button type="button" id="lab-whole">From a grown tree</button><button type="button" id="lab-play"></button></div>
       </section>
       <section id="lab-live" role="tabpanel" aria-labelledby="tab-live" hidden>
         <div class="plot"><svg id="live-chart" viewBox="0 0 376 150" role="img" aria-label="Error while training"></svg></div>
@@ -290,7 +291,7 @@ class Lab {
     const bar = $("lab-scrub"); bar.addEventListener("input", () => { this.stop(); this.ghost = -1; this.scrub(this.run, +bar.value, false); }); bar.addEventListener("change", () => this.scrub(this.run, this.at, true));
     bar.addEventListener("pointermove", e => { const r = bar.getBoundingClientRect(); this.ghost = e.buttons || e.pointerType !== "mouse" ? -1 : Math.round(clamp((e.clientX - r.left - 10) / (r.width - 20), 0, 1) * +bar.max); this.show(); }); bar.addEventListener("pointerleave", () => { this.ghost = -1; this.show(); });
     $("lab-runs").addEventListener("click", e => { const k = e.target.value; if (!k) return; this.stop(); if (this.goal.enter && !this.done.has(this.goal)) this.guess(k); else this.scrub(k, Math.min(this.at, RUNS[k].steps.length - 1), true); });
-    $("lab-again").addEventListener("click", () => { this.stop(); this.grow(); }); $("lab-play").addEventListener("click", () => { this.play(); this.show(); });
+    $("lab-again").addEventListener("click", () => { this.stop(); this.grow(); }); $("lab-whole").addEventListener("click", () => { this.stop(); this.whole(); }); $("lab-play").addEventListener("click", () => { this.play(); this.show(); });
     $("live-go").addEventListener("click", () => this.learn()); $("live-again").addEventListener("click", () => this.hurt(this.wound)); $("live-rate").addEventListener("input", e => { this.pace = +e.target.value; this.show(); });
     $("live-cuts").addEventListener("click", e => e.target.value && this.hurt(e.target.value));
     $("lab-close").addEventListener("click", () => this.toggle(false));

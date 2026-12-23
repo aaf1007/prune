@@ -81,6 +81,7 @@ if A.resume:
     model.load_weights(f"{out}/last.npz" if os.path.exists(f"{out}/last.npz") else f"{out}/model.npz"); start = json.load(open(f"{out}/state.json"))["i"]
     z = np.load(f"{out}/pool.npz"); ends = np.cumsum(z["n"])[:-1]
     flat = list(zip(np.split(z["i"], ends), np.split(z["x"], ends))); pool = [flat[s * A.pool:(s + 1) * A.pool] for s in range(SEASONS)]; age, pool_loss = z["age"], z["loss"]
+if start >= (A.stop or A.iters): raise SystemExit(0)  # already done
 params = model.trainable_parameters(); mx.eval(params)
 mean = tree_unflatten(list(mx.load(f"{out}/model.npz").items())) if A.resume else params  # a running average of the weights is steadier than any one step; it is what ships
 
@@ -137,7 +138,7 @@ def iterate(i):
     params = new; model.update(params); mean = tree_map(lambda a, b: a + max(.01, 1 / (i + 2)) * (b - a), mean, params); mx.eval(mean)
     missed = (solid[season_of] - near) * 1.6 / solid[season_of]  # target cells never reached: about their full error
     l = np.array(l) * count / solid[season_of] + missed; y = np.array(y).astype(np.float16)
-    if not np.isfinite(l).all(): raise SystemExit(f"diverged at {i}")
+    if not np.isfinite(l).all(): print(f"{i:5d} diverged: the numbers overflowed", file=log, flush=True); raise SystemExit(0)  # trying again would only repeat it
     for b in range(B):
         k = (sid == b) & (y[:, 3] != 0); s, j = season_of[b], pick[season_of[b], b % PER]
         pool[s][j] = grown[s] if j < KEEP and l[b] > 1.2 else (cell[k], y[k]) if k.any() else seed; pool_loss[s, j] = l[b]; age[s, j] = old[b] + T

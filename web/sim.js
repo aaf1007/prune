@@ -144,11 +144,12 @@ class Sim {
     for (let k = 0; k < 4; k++) if (s[k]) for (let i = 0; i < 192; i++) b[i] += s[k] * this.w[18624 + k * 192 + i];
     gl.bindBuffer(gl.UNIFORM_BUFFER, this.ubo[4]); gl.bufferSubData(gl.UNIFORM_BUFFER, 3072 * 4, b);
   }
-  plant() {
+  plant(state) { // state: 16 numbers for every cell; a single seed if left out
     this.killData.fill(0); this.killDirty = false; this.stale = !!this.fence;
     const px = atlas[SEED[2] * GH * GW + SEED[1] * GW + SEED[0]], d = new Float32Array(AW * AH * 4);
     for (let k = 0; k < 4; k++) {
-      d.set([[0, 0, 0, 1], [0, 0, 0, 0], [0, 0, 1, 1], [1, 0, 0, 0]][k], px * 4); // opaque, black, at position 0
+      if (state) for (let i = 0; i < CELLS; i++) for (let c = 0; c < 4; c++) d[atlas[i] * 4 + c] = state[i * 16 + k * 4 + c];
+      else d.set([[0, 0, 0, 1], [0, 0, 0, 0], [0, 0, 1, 1], [1, 0, 0, 0]][k], px * 4); // opaque, black, at position 0
       gl.bindTexture(gl.TEXTURE_2D, this.sets[0].tex[k]); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, AW, AH, gl.RGBA, gl.FLOAT, d);
     }
   }

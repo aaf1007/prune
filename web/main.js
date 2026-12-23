@@ -18,7 +18,7 @@ class App {
     this.changed = -99; this.touched = 0; this.side = 0; this.stroke = null; this.trail = []; this.events = []; this.buds = 0; this.scale = 1; this.slow = 0;
     this.plant();
   }
-  plant() { this.sim.plant(); this.tree.goal.fill(0); this.sim.request(true); this.absorb(); this.planted = this.t; }
+  plant(state) { this.sim.plant(state); this.tree.goal.fill(0); this.sim.request(true); this.absorb(); this.planted = this.t; }
   setSeason(k) {
     if (k === this.season) return; this.season = k; this.changed = this.t;
     this.sim.setSeason([0, 1, 2, 3].map(i => +(i === k)));
