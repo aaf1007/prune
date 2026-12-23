@@ -1,0 +1,1 @@
+{ "name": "prune-film", "private": true, "scripts": { "wide": "node shoot.js wide", "tall": "node shoot.js tall" }, "devDependencies": { "playwright-core": "^1.50.0" } }

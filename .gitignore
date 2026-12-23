@@ -1,0 +1,13 @@
+.venv/
+node_modules/
+__pycache__/
+.DS_Store
+.env*
+media/still-*
+media/.*
+# training output is large; keep only the shipped weights and their log
+train/runs/*
+!train/runs/a/
+train/runs/a/*
+!train/runs/a/model.npz
+!train/runs/a/log.txt
