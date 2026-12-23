@@ -1,5 +1,7 @@
 # Prune
 
+![The same tree in spring, summer, autumn and winter](media/prune-poster.jpg)
+
 A bonsai that is a neural network. Drag through it to cut; the severed part falls and shatters, and the tree grows itself back.
 
 Open `web/index.html` in any browser with WebGL 2. There is nothing to install or build.
@@ -7,6 +9,13 @@ Open `web/index.html` in any browser with WebGL 2. There is nothing to install o
 - **Drag through the tree** to cut. **Drag the pot** (or right-drag, two fingers, or the arrow keys) to turn. Scroll or pinch to zoom.
 - **Spring, Summer, Autumn, Winter** (or keys 1 to 4) change the season while the tree is alive.
 - **Show signals** colours each cell by its private channels instead of its visible colour.
+- **Open the lab** takes the network apart while it runs (or add `#lab` to the address).
+
+## The lab
+
+Each dot is one of the network's 192 hidden units. It grows with how hard the unit is working and takes the colour it pushes cells towards. Point at part of the tree to see which units work there. Mute units, turn them up, add noise to the weights or round them off, and the tree reacts at once, because it is growing from those same numbers.
+
+There are four goals: flood the tray by muting a single unit, stunt a tree with another, prune as many units as you can, and find the fewest bits the network survives on. The error shown is the one training minimised: squared difference from the target tree, per target cell.
 
 ## What is actually running
 
@@ -16,7 +25,7 @@ The tree is a 3D neural cellular automaton on a 48 x 40 x 40 grid. Each cell hol
 2. feeds those 80 numbers plus the current season through one hidden layer of 192 units,
 3. adds the result to its own 16 numbers.
 
-All cells share the same 19,392 weights. A random half of them sit out each step, so there is no global clock. A cell with no living neighbour is empty and computes nothing. Growth starts from one cell, and no target shape is stored in the page.
+All cells share the same 19,392 weights. A random half of them sit out each step, so there is no global clock. A cell with no living neighbour is empty and computes nothing. Growth starts from one cell, and the network never sees a target shape. (The lab loads the target trees, but only to measure the error.)
 
 Cutting sets cells to zero. Whatever is no longer connected to the roots is removed from the network and handed to the physics. Everything after that is the network repairing itself.
 
@@ -37,10 +46,13 @@ It was trained on an Apple M3 Pro with MLX. The hot operations are small custom 
 uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python mlx numpy scipy pillow
 cd train
 ../.venv/bin/python target.py        # build the targets
-./run.sh a 7000                      # train; safe to stop and restart
+./run.sh a 6000                      # train; safe to stop and restart
 ../.venv/bin/python evaluate.py a    # grow, cut and re-season on the full grid
 ../.venv/bin/python export.py a      # write web/weights.js
+../.venv/bin/python lab.py a         # write web/labdata.js: grows a tree without each unit in turn
 ```
+
+The weights on the page are run `a` at step 4,850. That run was warm-started from earlier experiments, so its log is not a from-scratch curve. `experiments.sh` trains one from scratch, plus four that go wrong on purpose.
 
 ## Files
 
@@ -50,8 +62,9 @@ cd train
 | `web/tree.js` | smooths what is shown and finds what a cut disconnects |
 | `web/debris.js` | falling pieces, crumbling, bead physics |
 | `web/render.js` | soft shadows, voxel cone-traced light, depth of field |
+| `web/lab.js` | the lab: live weight editing, unit activity, goals |
 | `web/sound.js` | every sound, synthesised from the physics |
-| `film/` | renders the video frame by frame from the same code: `npm i && npm run wide` |
+| `film/` | renders the video frame by frame from the same code: `npm i && npm run wide`, and `node poster.js` |
 
 ## Prior work
 

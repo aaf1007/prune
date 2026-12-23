@@ -135,22 +135,31 @@ class NCA(nn.Module):
     def bias(self, season):  # the season is the same for every cell of a tree, so it folds into the bias
         return season @ self.l1.weight[:, CH * FILTERS:].T + self.l1.bias
 
+    def flat(self):
+        """All the numbers in the order the page's shader reads them: input matrix, output matrix, bias, seasons."""
+        W1, b, W2 = (np.array(t, np.float32) for t in (self.l1.weight, self.l1.bias, self.l2.weight)); h = HID // 4; n = CH * FILTERS
+        P = W1[:, :n].reshape(h, 4, n // 4, 4).transpose(0, 2, 3, 1)  # column-major mat4 per (hidden/4, input/4)
+        O = W2.reshape(CH // 4, 4, h, 4).transpose(0, 2, 3, 1)
+        return np.concatenate([P.ravel(), O.ravel(), b, W1[:, n:].T.ravel()])
+
     def step(self, x, bias, go, slot, nb):
         """x: (N, 16). go: (M,) cells updating now, bias: (M, HID) for each, slot: (N,) position in go or -1, nb: (N, 27)."""
         h = nn.relu(perceive(x, go, slot, nb) @ self.l1.weight[:, :CH * FILTERS].T + bias)
         x = x.at[go].add(self.l2(h))
         return x * alive(x, nb)
 
-    def rollout(self, x, season, tick, T, stop=None):
+    def rollout(self, x, season, tick, T, stop=None, zone=None):
         """x: (B, CELLS, 16) dense. Returns the start and end states and, per step, which cells updated (B, CELLS).
-        stop(cells_updated_in_last_step) can end the rollout early."""
+        stop(cells_updated_in_last_step) can end the rollout early. zone: (B, CELLS), 0 where no cell may live."""
         B = x.shape[0]; went = []
         w1, w2, bias = mx.contiguous(self.l1.weight[:, :CH * FILTERS]), mx.contiguous(self.l2.weight.T), self.bias(season)
         run = lambda k, ins, extra=(): k(inputs=ins, grid=(CELLS, B, 1), threadgroup=(256, 1, 1), output_shapes=[(B, CELLS, CH), (B, CELLS)] + [(B, CELLS)] * len(extra), output_dtypes=[mx.float32, mx.float32, *extra])
         x, a = run(_keep, [x, x[..., 3]]); x0 = x
         for t in range(T):
             x, a, go = run(_step, [x, a, w1, bias, w2, mx.array(tick + t, mx.uint32)], (mx.uint8,))
-            x, a = run(_keep, [x, a]); went.append(go)
+            x, a = run(_keep, [x, a])
+            if zone is not None: x, a, go = x * zone[..., None], a * zone, go * zone.astype(mx.uint8)
+            went.append(go)
             if t % 4 == 3:
                 mx.eval(x, a, went)
                 if stop and stop(int((a > .1).sum())): break

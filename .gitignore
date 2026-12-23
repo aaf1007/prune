@@ -3,6 +3,9 @@ node_modules/
 __pycache__/
 .DS_Store
 .env*
+# films are large and re-rendered often: film/shoot.js makes them
+media/*.mp4
+media/prune-poster.png
 media/still-*
 media/.*
 # training output is large; keep only the shipped weights and their log

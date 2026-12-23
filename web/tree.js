@@ -50,6 +50,7 @@ class Tree {
     for (let i = 0; i < CELLS; i++) if (!seen[i] && this.goal[i * 4 + 3] > 26) parts.push(this.flood(i, 2, seen));
     return parts;
   }
+  clear() { for (const k of ["goal", "a", "va", "volume", "active"]) this[k].fill(0); this.count = 0; }
   remove(i) { this.goal[i * 4 + 3] = 0; this.a[i] = 0; this.va[i] = 0; }
   update(dt) {
     const k = 190, c = 19, kc = 1 - Math.exp(-dt * 9), g = this.goal;

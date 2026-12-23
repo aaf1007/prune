@@ -35,7 +35,25 @@ button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 #mute[aria-pressed]{background:none;color:inherit}#mute:hover{background:color-mix(in srgb,var(--ink) 12%,transparent)}
 #lost{position:fixed;inset:0;display:grid;place-content:center;padding:24px;text-align:center;font-weight:700}#lost[hidden]{display:none}
 .film header,.film footer{display:none}
+#lab{position:fixed;right:16px;top:16px;bottom:16px;width:416px;padding:10px 20px 0;border-radius:26px;background:var(--ink);color:var(--bg);overflow-y:auto;display:flex;flex-direction:column;gap:9px;font-size:15px;line-height:1.35;transition:color .9s,background .9s;overscroll-behavior:contain}
+#lab[hidden],#lab [hidden]{display:none}
+#lab h2{margin:0;font-weight:900;font-size:26px;letter-spacing:-.03em}#lab h3{margin:1px 0 3px;font-weight:900;font-size:21px;letter-spacing:-.02em}#lab p{margin:0}#lab small{font-size:14px}
+#lab .top{display:flex;align-items:center;gap:18px}#lab dl{display:flex;gap:16px;margin:0 0 0 auto}#lab dl div{display:flex;gap:6px;align-items:baseline}#lab dd{margin:0;font-weight:900;font-size:18px;font-variant-numeric:tabular-nums;min-width:2.2em}
+#lab button{min-height:40px;border-radius:20px;padding:0 15px;font-size:15px}#lab button:hover{background:color-mix(in srgb,var(--bg) 16%,transparent)}#lab :focus-visible{outline:3px solid var(--bg);outline-offset:2px}
+#lab-close{margin-right:-10px}
+#lab .bar{height:6px;border-radius:3px;background:color-mix(in srgb,var(--bg) 25%,transparent);margin:8px 0 5px;overflow:hidden}#lab-bar{display:block;height:100%;background:var(--bg);transform-origin:0 0;transition:transform .25s}
+#lab .goal{position:relative}#lab .turn{position:absolute;right:-10px;top:0;display:flex;gap:2px}#lab-hint[aria-pressed=true]{background:color-mix(in srgb,var(--bg) 22%,transparent);color:inherit}#lab-state{min-height:1.35em}
+#lab .go,#lab-grow{background:var(--bg);color:var(--ink)}#lab .go:hover,#lab-grow:hover{background:color-mix(in srgb,var(--bg) 85%,var(--ink))!important}
+#lab-grid{width:100%;aspect-ratio:16/12;flex:none;touch-action:none;cursor:pointer;border-radius:10px}
+#lab-unit{min-height:2.7em}
+#lab .knobs{display:grid;grid-template-columns:auto 1fr 3.6em;gap:0 12px;align-items:center}#lab output{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+#lab input{appearance:none;-webkit-appearance:none;width:100%;height:28px;margin:0;background:none;cursor:pointer}
+#lab input::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:color-mix(in srgb,var(--bg) 35%,transparent)}#lab input::-moz-range-track{height:6px;border-radius:3px;background:color-mix(in srgb,var(--bg) 35%,transparent)}
+#lab input::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-7px;border-radius:7px;background:var(--bg)}#lab input::-moz-range-thumb{width:20px;height:20px;border:0;border-radius:7px;background:var(--bg)}
+#lab .acts{display:flex;gap:8px;margin:auto -20px 0;padding:6px 20px 12px;position:sticky;bottom:0;background:var(--ink);transition:background .9s}#lab button:disabled{opacity:.45;cursor:default;background:none}
+.lab #note,.lab header p,.lab #lab-open{display:none}.lab h1{font-size:44px}.lab footer{right:432px}
 @media(max-width:760px){#note{display:none}header p{max-width:18em}button{padding:0 11px;font-size:15px}#seasons,#tools{margin-left:-11px}footer{padding-bottom:max(12px,env(safe-area-inset-bottom,0px))}}
+@media(max-width:860px){#lab{left:0;right:0;bottom:0;top:auto;width:auto;height:64%;border-radius:26px 26px 0 0;padding:8px 16px 0}#lab .acts{margin:auto -16px 0;padding:6px 16px 12px}#lab-grid{max-width:460px;align-self:center}.lab footer{display:none}}
 @media(max-width:440px){#seasons{flex-wrap:nowrap;gap:0;margin:0 -7px}#seasons button{padding:0 7px;gap:7px}#tools button{padding:0 10px}#tools{gap:0}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -49,6 +67,7 @@ button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 <footer>
   <div id="seasons" role="group" aria-label="Season"></div>
   <div id="tools">
+    <button type="button" id="lab-open" aria-expanded="false" aria-controls="lab">Open the lab</button>
     <button type="button" id="signals" aria-pressed="false">Show signals</button>
     <button type="button" id="seed">Plant a new seed</button>
     <button type="button" id="mute" aria-pressed="true">Sound on</button>
@@ -62,6 +81,7 @@ button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 <script src="debris.js"></script>
 <script src="render.js"></script>
 <script src="sound.js"></script>
+<script src="lab.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

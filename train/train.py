@@ -8,6 +8,8 @@ young trees, trees left alone, trees just cut, and trees whose season just chang
 Ten of the twelve private channels are trained to hold where the cell is and how far it is from the surface
 (target.signals). No cell is told these: it has to work them out from what its neighbours say, and pass them on.
 
+A few trees in each season's pool are never disturbed at all, so the network also learns to sit still for a long time.
+
 The pool starts as finished trees, so the network first learns to hold one and repair cuts. From the start it also
 practises growing from every stage: a tree is rebuilt out to a random distance from the seed, and has to carry on.
 """
@@ -24,6 +26,10 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--run", default="a"); ap.add_argument("--iters", type=int, default=6000)
 ap.add_argument("--lr", type=float, default=4e-4); ap.add_argument("--pool", type=int, default=32)
 ap.add_argument("--cap", type=float, default=2.5e6, help="most cell updates to backpropagate through at once")
+ap.add_argument("--snap", action="store_true", help="also keep the weights at points along the way, for the page's Lab")
+ap.add_argument("--stop", type=int, help="end here, on the schedule of a full run")
+ap.add_argument("--no-young", action="store_true", help="experiment: never practise growing from young trees")
+ap.add_argument("--near", type=int, default=0, help="experiment: only let cells live this close to the target")
 ap.add_argument("--resume", action="store_true"); ap.add_argument("--init", help="weights to start from")
 A = ap.parse_args()
 out = f"runs/{A.run}"; os.makedirs(out, exist_ok=True)
@@ -33,6 +39,7 @@ height = (np.arange(CELLS) // W) % H
 pos = np.stack(np.unravel_index(np.arange(CELLS), (D, H, W)), 1).astype(np.float32)
 # A tree is stored as (cell indices, values): only 6,000 or so of the 76,800 cells are ever occupied.
 seed = np.array([np.ravel_multi_index(SEED, (D, H, W))]), np.r_[0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0][None].astype(np.float16)
+KEEP = 8  # the undisturbed trees in each season's pool
 PER = 2; B = PER * SEASONS; season_of = np.repeat(np.arange(SEASONS), PER); onehot = mx.array(np.eye(SEASONS, dtype=np.float32)[season_of])
 def whole(s):
     i = np.nonzero(target[s, :, 3])[0]; return i, np.hstack([target[s, i], aux[s, i], np.zeros((len(i), CH - 4 - AUX), np.float32)]).astype(np.float16)
@@ -49,6 +56,7 @@ def reach(s):
         on = new
     return far.ravel()
 far = [reach(s) for s in range(SEASONS)]
+zone = mx.array(np.stack([binary_dilation(target[s, :, 3].reshape(D, H, W) > 0, FULL, A.near).ravel() for s in season_of]).astype(np.float32)) if A.near else None
 def young(s, rng):
     if rng.random() < .3: return seed
     i, x = grown[s]; k = far[s][i] <= rng.integers(0, far[s][i][far[s][i] < 999].max()); return i[k], x[k]
@@ -102,18 +110,21 @@ def iterate(i):
     global params, mean
     rng = np.random.default_rng(i); f = i / A.iters
     opt.learning_rate = A.lr * min(1, (i - start + 1) / 40) * (1 if f < .35 else .4 if f < .65 else .15 if f < .87 else .05)
-    pick = np.stack([rng.choice(A.pool, PER, replace=False) for _ in range(SEASONS)]); s0 = i % SEASONS
-    worst = np.argmax(np.where(age[s0] > 96, pool_loss[s0], -1) + rng.random(A.pool) * 1e-3)  # judge a tree only once it has had time to grow
-    pick[s0] = worst, pick[s0, 1] if pick[s0, 1] != worst else (worst + 1) % A.pool
+    pick = np.stack([rng.choice(np.arange(KEEP, A.pool), PER, replace=False) for _ in range(SEASONS)]); s0 = i % SEASONS
+    worst = np.argmax(np.where((age[s0] > 96) & (np.arange(A.pool) >= KEEP), pool_loss[s0], -1) + rng.random(A.pool) * 1e-3)  # judge a tree only once it has had time to grow
+    pick[s0, 0] = max(worst, KEEP)
+    for s in range(SEASONS):
+        if rng.random() < .5 or pick[s, 0] == pick[s, 1]: pick[s, 1] = rng.integers(KEEP)
     x = [pool[s][k] for s in range(SEASONS) for k in pick[s]]; old = np.array([age[s, k] for s in range(SEASONS) for k in pick[s]])
-    others = [k for k in range(B) if k != s0 * PER]; rng.shuffle(others)
+    others = [k for k in range(B) if k != s0 * PER and pick[season_of[k], k % PER] >= KEEP]; rng.shuffle(others)
     if i > 600: x[others[0]] = pool[(season_of[others[0]] + rng.integers(1, SEASONS)) % SEASONS][rng.integers(A.pool)]; old[others[0]] = 0
     for k in others[1:3]: x[k] = cut(x[k], rng); old[k] = 0
-    for k in [s0 * PER] * (f < .5 or i % 4 == i // 4 % 4) + others[4:5] * (i % 2 and f < .4): x[k] = young(season_of[k], rng); old[k] = 0
+    if not A.no_young:
+      for k in [s0 * PER] * (f < .5 or i % 4 == i // 4 % 4) + others[4:5] * (i % 2 and f < .4): x[k] = young(season_of[k], rng); old[k] = 0
     T = int(rng.choice([12, 20, 28] if f < .4 else [20, 32, 48] if f < .75 else [32, 48, 64]))
     at = np.concatenate([b * CELLS + t[0] for b, t in enumerate(x)]).astype(np.uint32); val = np.concatenate([t[1] for t in x]).astype(np.float32)
     X = mx.zeros((B * CELLS, CH)).at[mx.array(at)].add(mx.array(val)).reshape(B, CELLS, CH)
-    X0, _, went = model.rollout(X, onehot, i * 128 + 1, T, stop=lambda n: n > 200_000)
+    X0, _, went = model.rollout(X, onehot, i * 128 + 1, T, stop=lambda n: n > 200_000, zone=zone)
     went = mx.stack(went).reshape(len(went), -1); X0 = X0.reshape(-1, CH)
     T = max(4, int((np.cumsum(np.array(went.astype(mx.int32).sum(1))) <= A.cap).sum())); went = went[:T]
     seen = np.array(mx.maximum(went.max(0), (X0[:, 3] != 0).astype(mx.uint8))) > 0
@@ -123,14 +134,19 @@ def iterate(i):
     near = np.bincount(sid, tgt[:, 3], B); count = np.maximum(near, 60)  # average over what this tree could reach, so a lone seed counts too
     (_, (y, l, lost)), g = grads(params, X0[mx.array(ids)], lists, mx.array(nb), mx.array(sid), mx.array(tgt), mx.array(aux[season_of[sid], cell]), mx.array(count.astype(np.float32)))
     new = opt.apply_gradients(tree_map(lambda t: t / (mx.linalg.norm(t) + 1e-8), g), params); mx.eval(new, opt.state, y, l, lost)
-    params = new; model.update(params); mean = tree_map(lambda a, b: a + .01 * (b - a), mean, params); mx.eval(mean)
+    params = new; model.update(params); mean = tree_map(lambda a, b: a + max(.01, 1 / (i + 2)) * (b - a), mean, params); mx.eval(mean)
     missed = (solid[season_of] - near) * 1.6 / solid[season_of]  # target cells never reached: about their full error
     l = np.array(l) * count / solid[season_of] + missed; y = np.array(y).astype(np.float16)
     if not np.isfinite(l).all(): raise SystemExit(f"diverged at {i}")
     for b in range(B):
         k = (sid == b) & (y[:, 3] != 0); s, j = season_of[b], pick[season_of[b], b % PER]
-        pool[s][j] = (cell[k], y[k]) if k.any() else seed; pool_loss[s, j] = l[b]; age[s, j] = old[b] + T
+        pool[s][j] = grown[s] if j < KEEP and l[b] > 1.2 else (cell[k], y[k]) if k.any() else seed; pool_loss[s, j] = l[b]; age[s, j] = old[b] + T
     return l, T, len(ids), lost.mean().item()
+
+def snap(i):
+    os.makedirs(f"{out}/snap", exist_ok=True); half = lambda p, k: {f"{k}.{n}": np.array(v).astype(np.float16) for n, v in tree_flatten(p)}
+    np.savez(f"{out}/snap/{i:05d}.npz", **half(params, "raw"), **half(mean, "mean"))
+SNAPS = {0, 5, 10, 20, 35, 50, 75, 100, 150, 200, 300, 400, 550, 750, 1000, 1300, 1700, 2200, 2800, 3500, 4300, 5200}
 
 def exam():
     """Grow from one cell for 160 steps, cut most of it off, wait 160 more: error per target cell and cells alive, per season."""
@@ -141,7 +157,8 @@ def exam():
         x[:, height >= 17] = 0
     return "from seed " + said[0] + "   regrown " + said[1]
 log = open(f"{out}/log.txt", "a"); t0 = time.time(); hist = []
-for i in range(start, A.iters):
+for i in range(start, A.stop or A.iters):
+    if A.snap and i in SNAPS: snap(i)
     keep = params, tree_map(lambda t: t, opt.state)
     for attempt in range(20):  # a GPU reset caused by any app on the machine cancels our work too: wait and redo the step
         try: l, T, n, lost = iterate(i); break
@@ -159,4 +176,4 @@ for i in range(start, A.iters):
             print(f"{i:5d} {exam()}", file=log, flush=True); model.update(mean); print(f"  average weights: {exam()}", file=log, flush=True)
         except RuntimeError: pass
         model.update(params)
-save(A.iters); print("done", file=log, flush=True)
+save(A.stop or A.iters); A.snap and snap(A.stop or A.iters); print("done", file=log, flush=True)

@@ -20,7 +20,7 @@ const audio = []; // [time, kind, data]
 
 function setup(ss) {
   const A = PRUNE; canvas.width = innerWidth * ss; canvas.height = innerHeight * ss; A.view.resize(canvas.width, canvas.height);
-  A.rate = 90; for (let i = 0; i < 260; i++) A.advance(1 / 30, true); // start from a grown tree
+  A.rate = 30; for (let i = 0; i < 260; i++) A.advance(1 / 30, true); // start from a grown tree
   A.debris.clear(); A.debris.hits.length = 0; A.debris.seed = 11; A.debris.time = 0; A.t = 0; A.changed = -99; A.planted = 0; A.lastCut = 0; A.buds = 0;
   return document.fonts.load('900 40px "Zen Maru Gothic"').then(() => document.fonts.ready).then(() => A.tree.count);
 }

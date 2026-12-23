@@ -11,7 +11,7 @@ const web = path.join(__dirname, "../web"), media = path.join(__dirname, "../med
   await page.evaluate(() => setup(2));
   for (let s = 0; s < 4; s++) {
     console.log(["spring", "summer", "autumn", "winter"][s], await page.evaluate(s => {
-      const A = PRUNE; if (s) A.setSeason(s); A.rate = 90; for (let i = 0; i < 260; i++) A.advance(1 / 30, true); // let the leaves turn and the last petals settle
+      const A = PRUNE; if (s) { A.setSeason(s); A.rate = 30; for (let i = 0; i < 260; i++) A.advance(1 / 30, true); } // let the leaves turn and the last petals settle
       A.debris.clear(); A.shift = 0; A.az = .22; A.el = .13; A.zoom = 1.0; A.aim = 14.4; A.cam = A.camera(A.view.w, A.view.h); A.frame(); say.style.opacity = 0; return A.tree.count;
     }, s), "cells");
     parts.push(path.join(media, `.poster${s}.png`)); await page.screenshot({ path: parts[s] });

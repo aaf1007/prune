@@ -26,7 +26,7 @@ const stills = a === "stills" ? b.split(",").map(Number) : null, T1 = stills ? M
   if (!stills) {
     ff.stdin.end(); await new Promise(r => ff.on("close", r));
     const s = await page.evaluate(n => soundtrack(n), T1); fs.writeFileSync(out + ".pcm", Buffer.from(s.pcm, "base64")); console.log("audio events", s.events, "peak", s.peak.toFixed(2));
-    await new Promise(r => spawn("ffmpeg", ["-v", "error", "-y", "-i", out + ".silent.mp4", "-ss", String(T0), "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", out + ".pcm", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-shortest", "-movflags", "+faststart", out + ".mp4"], { stdio: "inherit" }).on("close", r));
+    await new Promise(r => spawn("ffmpeg", ["-v", "error", "-y", "-i", out + ".silent.mp4", "-ss", String(T0), "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", out + ".pcm", "-c:v", "copy", "-af", "volume=3,acompressor=threshold=0.05:ratio=5:attack=2:release=120:makeup=6,alimiter=limit=0.84:level=false", "-c:a", "aac", "-b:a", "256k", "-shortest", "-movflags", "+faststart", out + ".mp4"], { stdio: "inherit" }).on("close", r));
     fs.unlinkSync(out + ".silent.mp4"); fs.unlinkSync(out + ".pcm");
   }
   await br.close(); srv.close();

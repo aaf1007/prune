@@ -15,7 +15,7 @@ class App {
     this.sim = new Sim(WEIGHTS); this.tree = new Tree(); this.debris = new Debris(this.tree); this.view = new Renderer();
     this.season = 0; this.look = structuredClone(LOOKS[0]); this.signals = 0; this.t = 0;
     this.az = .32; this.el = .16; this.zoom = 1; this.azV = 0; this.elGoal = null; this.rate = 10; this.acc = 0; this.hold = 0; this.cuts = 0; this.idle = 0;
-    this.changed = -99; this.stroke = null; this.trail = []; this.events = []; this.buds = 0; this.scale = 1; this.slow = 0;
+    this.changed = -99; this.touched = 0; this.side = 0; this.stroke = null; this.trail = []; this.events = []; this.buds = 0; this.scale = 1; this.slow = 0;
     this.plant();
   }
   plant() { this.sim.plant(); this.tree.goal.fill(0); this.sim.request(true); this.absorb(); this.planted = this.t; }
@@ -25,16 +25,21 @@ class App {
   }
   camera(w, h) {
     const fov = 24 * Math.PI / 180, asp = w / h, half = Math.tan(fov / 2);
-    const foot = this.foot || 0, head = this.head || 0, d = Math.max(27 / half / (1 - foot - head), 28 / (half * asp)) * this.zoom, // shares of the screen the stacked buttons and the title cover
+    const foot = this.foot || 0, head = this.head || 0, d = Math.max(27 / half / (1 - foot - head), 28 / (half * asp * (1 - this.side))) * this.zoom, // shares of the screen the stacked buttons and the title cover
       ce = Math.cos(this.el), at = [.5, this.aim ?? 14.6, 0];
     const eye = [at[0] + Math.sin(this.az) * ce * d, at[1] + Math.sin(this.el) * d, at[2] + Math.cos(this.az) * ce * d];
-    const P = M.persp(fov, asp, d * .3, d * 6); P[8] = -(this.shift || 0); P[9] = head - foot; // lens shift, to frame off-centre without tilting
+    const P = M.persp(fov, asp, d * .3, d * 6); P[8] = this.side - (this.shift || 0); P[9] = head - foot; // lens shift, to frame off-centre without tilting
     const VP = M.mul(P, M.look(eye, at, [0, 1, 0]));
     return { eye, VP, inv: M.inv(VP), focus: d - 5, aperture: .8, d, px: h / (2 * half) };
   }
   project(cam, x, y, z) {
     const m = cam.VP, w = m[3] * x + m[7] * y + m[11] * z + m[15];
     return [((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * .5 + .5) * this.view.w, ((m[1] * x + m[5] * y + m[9] * z + m[13]) / w * .5 + .5) * this.view.h, w];
+  }
+  pick(px, py) { // the cell under a pixel, or -1
+    const c = this.cam, m = c.inv, x = px / this.view.w * 2 - 1, y = py / this.view.h * 2 - 1, q = [0, 1, 2, 3].map(k => m[k] * x + m[4 + k] * y + m[8 + k] + m[12 + k]), d = V.norm([0, 1, 2].map(k => q[k] / q[3] - c.eye[k]));
+    for (let t = c.d - 45; t < c.d + 45; t += .4) { const p = V.add(c.eye, d, t); if (this.tree.at(...p) > .4) return (Math.round(p[2] + ORIGIN[2]) * GH + Math.round(p[1] + ORIGIN[1])) * GW + Math.round(p[0] + ORIGIN[0]); }
+    return -1;
   }
   aboveSoil(py) { return !this.cam || py > this.project(this.cam, 0, -.5, 0)[1]; } // strokes up here cut, drags on the pot turn it
   cut(a, b) { // a, b: pixels, y up. The stroke passes straight through, front to back.
@@ -76,8 +81,9 @@ class App {
     this.t += dt; const S = this.sim, T = this.tree;
     this.hold -= dt;
     if (!sync && S.poll()) this.absorb();
-    if (this.hold <= 0) {
-      this.acc = Math.min(this.acc + dt * this.rate, 3); const n = Math.floor(this.acc);
+    if (this.hold <= 0 && !this.frozen) {
+      const still = this.t - Math.max(this.planted, this.changed, this.touched, this.lastCut || 0); // a finished tree slowly loses its colours, so it is run slower once nothing is happening
+      this.acc = Math.min(this.acc + dt * this.rate * mix(1, .1, smooth(24, 32, still)), 3); const n = Math.floor(this.acc);
       if (n) { this.acc -= n; S.step(n); S.request(sync); if (sync) this.absorb(); }
     } else if (Math.abs(S.signals - this.signals) > .01) S.request(sync);
     S.signals += (this.signals - S.signals) * (1 - Math.exp(-dt * 5));
@@ -104,9 +110,14 @@ function boot() {
   if (!gl) { $("lost").hidden = false; return; }
   const app = window.PRUNE = new App();
   if (FILM) { document.body.classList.add("film"); return; }
-  let sound = null, muted = false, last = performance.now(), ema = 16, warm = 0;
+  let sound = null, muted = false, last = performance.now(), ema = 16, warm = 0, easy = 0, rose = -1e9, patience = 2500;
   const size = () => { const dpr = Math.min(devicePixelRatio || 1, 2) * app.scale, w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; } app.view.resize(w, h); };
-  const fit = () => { const stacked = $("tools").offsetTop > $("seasons").offsetTop + 20; app.foot = stacked ? document.querySelector("footer").offsetHeight / innerHeight : 0; app.head = stacked && innerWidth > innerHeight * .6 ? .12 : 0; }; addEventListener("resize", fit); document.fonts.ready.then(fit);
+  const want = {}, fit = () => { // the shares of the screen that are covered, so the tree can be framed in what is left
+    const lab = app.lab.open && $("lab").getBoundingClientRect(), beside = lab && lab.left > innerWidth * .3, stacked = $("tools").offsetTop > $("seasons").offsetTop + 20;
+    want.side = beside ? 1 - lab.left / innerWidth : 0; want.foot = lab && !beside ? 1 - lab.top / innerHeight : stacked ? document.querySelector("footer").offsetHeight / innerHeight : 0;
+    want.head = lab && !beside ? .1 : stacked && innerWidth > innerHeight * .6 ? .12 : 0;
+  }; addEventListener("resize", fit); document.fonts.ready.then(fit);
+  app.lab = new Lab(app); $("lab-open").addEventListener("click", () => app.lab.toggle()); if (location.hash === "#lab") app.lab.toggle(true);
   const at = e => [e.clientX / innerWidth * app.view.w, (1 - e.clientY / innerHeight) * app.view.h];
   const paint = () => { const l = LOOKS[app.season]; document.documentElement.style.setProperty("--ink", l.ink); document.documentElement.style.setProperty("--bg", l.bgHex); document.querySelectorAll("#seasons button").forEach((b, i) => b.setAttribute("aria-pressed", i === app.season)); };
 
@@ -150,10 +161,12 @@ function boot() {
     requestAnimationFrame(loop); const ms = now - last, dt = Math.min(.05, ms / 1000); last = now; size();
     if (warm++ > 40) { // give up pixels before giving up smoothness
       ema += (Math.min(ms, 100) - ema) * .04;
-      if (ema > 24 && app.scale > .5) { app.scale *= .85; ema = 16; } }
+      if (ema > 24 && app.scale > .6) { app.scale *= .85; ema = 16; if (now - rose < 4000) patience *= 2; easy = 0; }
+      else if (ema < 18 && app.scale < 1) { if ((easy += ms) > patience) { app.scale = Math.min(1, app.scale / .85); easy = 0; rose = now; } } else easy = 0; } // and take them back once there is room
     app.idle += dt; app.az += app.azV * dt * .12; app.azV *= Math.exp(-dt * 4);
     if (!calm && !fingers.size && app.idle > 2.5) app.az += dt * .055 * smooth(2.5, 5, app.idle);
-    app.advance(dt); app.frame();
+    for (const k in want) app[k] = (app[k] || 0) + (want[k] - (app[k] || 0)) * (calm || warm < 5 ? 1 : 1 - Math.exp(-dt * 7));
+    app.lab.tick(dt); app.advance(dt); app.frame();
     if (sound && !muted) {
       const t = sound.ctx.currentTime + .01; for (const h of app.debris.hits) sound.hit(t, h);
       if (app.buds > 40) { app.buds = 0; sound.bud(t, clamp(app.tree.count / 5800, 0, 1) * .8 + Math.random() * .2, Math.random() - .5); }
