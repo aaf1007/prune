@@ -13,18 +13,18 @@ grown = m.rollout(sprout(SEASONS), eye, 9, 160)[1]; ids, _, nb = cell_list(np.ar
 flat = mx.array(np.array(grown).reshape(-1, CH)[ids]); go = mx.arange(len(ids), dtype=mx.int32); spread = np.array(perceive(flat, go, go, mx.array(nb))).std(0)
 listens = np.argsort(-np.abs(W1[:, :CH * FILTERS]) * spread, 1)[:, :2]
 
-cache = f"runs/{run}/alone.npy"
-if not os.path.exists(cache) or os.path.getmtime(cache) < os.path.getmtime(f"runs/{run}/model.npz"):
+cache = f"runs/{run}/alone.npy"  # (unit, season, [error, cells])
+if not os.path.exists(cache) or os.path.getmtime(cache) < os.path.getmtime(f"runs/{run}/model.npz") or np.load(cache).ndim < 3:
+    start = sprout(SEASONS)
     def score(w):
-        m.l2.weight = mx.array(w); v = np.array(m.rollout(sprout(1), eye[:1], 9, 120, stop=lambda n: n > 40000)[1])[0]
-        return ((v[:, :4] - t[0]) ** 2).sum() / on[0].sum(), (v[:, 3] > .1).sum()
+        m.l2.weight = mx.array(w); v = np.array(m.rollout(start, eye, 9, 120, stop=lambda n: n > 160_000)[1])[..., :4]
+        return np.stack([((v - t) ** 2).sum((1, 2)) / on.sum(1), (v[..., 3] > .1).sum(1)], 1)
     out = []
     for u in range(HID): w = W2.copy(); w[:, u] = 0; out.append(score(w))
-    np.save(cache, np.array(out)); print("whole network", score(W2))
-alone = np.load(cache); order = np.argsort(-alone[:, 0]); print("worst to lose:", [(int(u), round(float(alone[u, 0]), 2), int(alone[u, 1])) for u in order[:16]])
-wound = [int(order[0]), int(np.argmin(alone[:, 1]))]; print("wound", wound)  # one unit that floods the tray when lost, one that stunts the tree
-rank = np.empty(HID, int); rank[order] = np.arange(HID)
-
+    np.save(cache, np.array(out)); print("whole network", score(W2).round(2).tolist())
+alone = np.load(cache); rank = np.argsort(np.argsort(-alone[..., 0], 0), 0).T  # per season, 0 is the worst unit to lose
+print("worst to lose, by season:", [np.argsort(r)[:8].tolist() for r in rank]); print("rank agreement with spring:", np.corrcoef(rank)[0].round(2))
+wound = [int(np.argmin(rank[0])), int(np.argmin(alone[:, 0, 1]))]; print("wound", wound)  # one unit that floods the tray when lost, one that stunts the tree
 b64 = lambda a: base64.b64encode(a.tobytes()).decode()
 lab = {"solid": b64(np.packbits(on.ravel(), bitorder="little")), "colour": b64(np.clip(t[on][:, :3] * 255 + .5, 0, 255).astype(np.uint8)), "listens": listens.tolist(), "rank": rank.tolist(), "wound": wound}
 s = "// The target trees and per-unit measurements for the Lab. train/lab.py writes this file.\nconst LAB = " + json.dumps(lab, separators=(",", ":")) + ";\n"

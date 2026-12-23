@@ -6,7 +6,7 @@ const PARTS = [[0, 15360], [15360, 18432], [18432, 18624], [18624, 19392]]; // t
 
 const STORY = { // one good run, and four with a single thing changed
   clean: { name: "The good run", text: "A learning rate of 0.002, practice on trees of every age, and the whole tray open." },
-  hot: { name: "Steps too big", text: "The same recipe with a learning rate five times higher.", clue: "The curve stops early: the numbers overflowed and training was over.", why: "It kept overshooting, and at step 157 its numbers overflowed." },
+  hot: { name: "Steps too big", text: "The same recipe with a learning rate five times higher.", clue: "The curve stops early: the numbers overflowed and training was over.", why: "It kept overshooting, and after about 150 steps its numbers overflowed." },
   cold: { name: "Steps too small", text: "The same recipe with a learning rate a hundred times lower.", clue: "The curve barely moves. A grown tree just stands there, and a cut never mends.", why: "It was heading the right way, a hundred times too slowly." },
   old: { name: "Never saw a young tree", text: "It practised only on finished trees, cut or whole. It never had to start one.", clue: "It keeps a grown tree alive and mends a cut, but a seed goes nowhere.", why: "A network only learns what it practises." },
   fence: { name: "Trained behind a fence", text: "In training, cells could only live close to the target. Here the fence is gone.", clue: "Watch how far it spreads.", why: "It let the fence do the stopping, and never learned to stop itself." },
@@ -14,37 +14,38 @@ const STORY = { // one good run, and four with a single thing changed
 const RATES = [1e-5, 3e-5, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2], TABS = ["units", "training", "live"];
 const WOUNDS = { key: "2 key units", quarter: "48 spare units", half: "96 spare units", mine: "" };
 const AXIS = (W, Y) => [0, 1, 2].map(v => `<path d="M22 ${Y(v)}H${W - 10}"/><text x="4" y="${Y(v) + 4.5}">${v}</text>`).join("") + `<text x="${W - 10}" y="${Y(2) - 5}" text-anchor="end">error</text>`;
-const WHOLE = [.5, .5, .5, 1]; // below this error, a person would call it a tree; winter's is bare, so a few wrong cells weigh more
+const WHOLE = .5; // below this error, a person would call it a tree
+const limit = e => e + (PRUNE.season === 3 ? .5 : 0), stunted = () => PRUNE.season === 3 ? 1400 : 3000; // winter's tree is bare and small: the healthy network scores 0.65 there, not 0.2
 
 const GOALS = { units: [
   { name: "Flood the tray", text: "A few units tell the tree when to stop. Mute the right one and it grows past 12,000 cells.",
     check: L => { const n = L.app.tree.count, ok = L.muted === 1 && L.plain; return [ok ? n / 12000 : 0, ok && n > 12000, ok ? `${n.toLocaleString("en-US")} of 12,000 cells` : L.muted ? "Mute only one." : "Nothing muted yet."]; },
     won: "Flooded. That one unit was holding the whole shape in.", hint: r => r < 12 },
-  { name: "Stunt it", text: "Mute one unit, then grow a new tree. It has to finish under 3,000 cells.",
-    check: L => { const r = L.result; return [L.trial ? L.progress : 0, r && r.muted === 1 && r.plain && r.cells < 3000, r ? r.muted === 1 ? `Last tree: ${r.cells.toLocaleString("en-US")} cells` : "Mute exactly one." : L.muted ? "Now grow a new tree." : "Nothing muted yet."]; },
-    won: "Stunted. No other unit can do that job.", hint: r => r < 40 },
-  { name: "Prune the network", text: "Mute as many units as you can and still grow a new tree with an error under 0.40.",
-    check: L => { const r = L.result; if (r && r.error < .4 && r.plain) L.best = Math.max(L.best, r.muted); return [L.best / 12, L.best >= 12, r && r.muted && r.error >= .4 ? `${r.muted} muted: error ${r.error.toFixed(2)}, too high` : L.best ? `Best so far: ${L.best} muted` : L.muted ? "Now grow a new tree." : "12 is a good score."]; },
+  { name: "Stunt it", get text() { return `Mute one unit, then grow a new tree. It has to finish under ${stunted().toLocaleString("en-US")} cells.`; },
+    check: L => { const r = L.result; return [L.trial ? L.progress : 0, r && r.muted === 1 && r.plain && r.cells < stunted(), r ? r.muted === 1 ? `Last tree: ${r.cells.toLocaleString("en-US")} cells` : "Mute exactly one." : L.muted ? "Now grow a new tree." : "Nothing muted yet."]; },
+    won: "Stunted. The other 191 could not cover for it.", hint: r => r < 40 },
+  { name: "Prune the network", get text() { return `Mute as many units as you can and still grow a new tree with an error under ${limit(.4).toFixed(2)}.`; },
+    check: L => { const r = L.result; if (r && r.error < limit(.4) && r.plain) L.best = Math.max(L.best, r.muted); return [L.best / 12, L.best >= 12, r && r.muted && r.error >= limit(.4) ? `${r.muted} muted: error ${r.error.toFixed(2)}, too high` : L.best ? `Best so far: ${L.best} muted` : L.muted ? "Now grow a new tree." : "12 is a good score."]; },
     won: "Pruned. Keep going if you like: every extra unit counts.", hint: r => r > 151 },
-  { name: "Round it off", text: "Rounded numbers take less memory. Find the fewest bits that grow a new tree with an error under 0.45.",
-    check: L => { const r = L.result; if (r && r.error < .45 && !r.muted) L.fewest = Math.min(L.fewest, r.bits); return [(32 - L.fewest) / 24, L.fewest <= 8, r && r.bits < 32 && r.error >= .45 ? `${r.bits} bits: error ${r.error.toFixed(2)}` : L.fewest < 32 ? `Best so far: ${L.fewest} bits` : L.bits < 32 ? "Now grow a new tree." : "Move the Rounding slider."]; },
+  { name: "Round it off", get text() { return `Rounded numbers take less memory. Find the fewest bits that grow a new tree with an error under ${limit(.45).toFixed(2)}.`; },
+    check: L => { const r = L.result; if (r && r.error < limit(.45) && !r.muted) L.fewest = Math.min(L.fewest, r.bits); return [(32 - L.fewest) / 24, L.fewest <= 8, r && r.bits < 32 && r.error >= limit(.45) ? `${r.bits} bits: error ${r.error.toFixed(2)}` : L.fewest < 32 ? `Best so far: ${L.fewest} bits` : L.bits < 32 ? "Now grow a new tree." : "Move the Rounding slider."]; },
     won: "8 bits is a quarter of the memory, and it still knows how to be a tree." },
 ], training: [
-  { name: "Find the turning point", get text() { return `Early on, a seed goes nowhere. Find the first point in the good run that grows a tree with an error under ${WHOLE[PRUNE.season].toFixed(2)}.`; },
-    check: L => { const r = RUNS.clean, s = L.app.season, first = r.error.findIndex(e => e[s] < WHOLE[s]), here = L.result && L.run === "clean" && L.at; return [here === false || here === null ? 0 : clamp(here / first, 0, 1), here === first, here === false || here === null ? "Drag the curve, then let go." : here > first ? "A tree, but not the first." : here < first ? "Not a tree yet." : ""]; },
+  { name: "Find the turning point", get text() { return `Early on, a seed goes nowhere. Find the first point in the good run that grows a tree with an error under ${limit(WHOLE).toFixed(2)}.`; },
+    check: L => { const r = RUNS.clean, s = L.app.season, first = r.error.findIndex(e => e[s] < limit(WHOLE)), here = L.result && L.run === "clean" && L.at; return [here === false || here === null ? 0 : clamp(here / first, 0, 1), here === first, here === false || here === null ? "Drag the curve, then let go." : here > first ? "A tree, but not the first." : here < first ? "Not a tree yet." : ""]; },
     won: "That's it. Before this point it was learning too; it just could not finish." },
   { name: "Name the mistake", text: "One thing was changed in this run. Try it on a seed and on a grown tree, cut that tree, then say what went wrong.",
     enter: L => L.deal(), check: L => [L.named.size / 4, L.named.size === 4, `${L.named.size} of 4 named`],
     won: "All four. You can now read a training run from its symptoms." },
 ], live: [
-  { name: "Bring it back", text: "Two key units are switched off, so the tree runs wild. Train the other 190 to work around them: get the error of a planted tree under 0.80.", wound: "key", under: .8,
+  { name: "Bring it back", get text() { return `Two key units are switched off, so the tree runs wild. Train the other 190 to work around them: get the error of a planted tree under ${limit(.8).toFixed(2)}.`; }, wound: "key", under: .8,
     won: "That was real training, done here on your own graphics chip. The network learned to live without those two units." },
-  { name: "Find the right learning rate", text: "Same damage. Too high and it never settles; too low and it barely moves. Get a planted tree's error under 0.40.", wound: "key", under: .4,
+  { name: "Find the right learning rate", get text() { return `Same damage. Too high and it never settles; too low and it barely moves. Get a planted tree's error under ${limit(.4).toFixed(2)}.`; }, wound: "key", under: .4,
     won: "Big enough to arrive, small enough to settle. A lot of training is finding that number." },
-  { name: "Do more with less", text: "Switch off 48 spare units, a quarter of the network, and it falls apart. Train it back to under 0.65.", wound: "quarter", under: .65,
+  { name: "Do more with less", get text() { return `Switch off 48 spare units, a quarter of the network, and it falls apart. Train it back to under ${limit(.65).toFixed(2)}.`; }, wound: "quarter", under: .65,
     won: "A quarter of the network is gone and it still grows the tree. Big models are made smaller the same way. Now try 96." },
 ] };
-for (const g of GOALS.live) Object.assign(g, { enter: L => L.hurt(g.wound), check: L => { const b = L.wound === g.wound && L.plants.length > 1 ? Math.min(...L.plants.slice(1).map(p => p.e)) : 9, from = Math.min(L.plants[0]?.e ?? 2, 2.4); return [clamp((from - b) / (from - g.under), 0, 1), b < g.under, b < 9 ? `Best tree so far: ${b.toFixed(2)}` : L.wound === g.wound ? "Press Start training." : `For this goal, switch off ${WOUNDS[g.wound]}.`]; } });
+for (const g of GOALS.live) Object.assign(g, { enter: L => L.hurt(g.wound), check: L => { const b = L.wound === g.wound && L.plants.length > 1 ? Math.min(...L.plants.slice(1).map(p => p.e)) : 9, from = Math.min(L.plants[0]?.e ?? 2, 2.4); return [clamp((from - b) / (from - limit(g.under)), 0, 1), b < limit(g.under), b < 9 ? `Best tree so far: ${b.toFixed(2)}` : L.wound === g.wound ? "Press Start training." : `For this goal, switch off ${WOUNDS[g.wound]}.`]; } });
 
 class Lab {
   constructor(app) {
@@ -54,6 +55,7 @@ class Lab {
   }
   get goal() { return GOALS[this.tab][this.goals[this.tab]]; }
   get muted() { let n = 0; for (const g of this.gain) n += g === 0; return n; }
+  get rank() { return LAB.rank[this.app.season]; } // how much the tree misses each unit, 0 the most; it differs by season
   get plain() { return !this.noise && this.bits === 32 && this.gain.every(g => g === 0 || g === 1); }
   get progress() { return this.trial ? clamp((this.app.sim.tick - this.trial.from) / TRIAL, 0, 1) : 0; }
 
@@ -97,7 +99,7 @@ class Lab {
   // --- training it here ---
   hurt(kind) { // switch units off, forget any earlier training, and show what the damage does
     this.stop(); this.wound = kind; this.base = WEIGHTS; this.season = this.app.season; this.plants = []; this.curve = []; this.spent = 0; this.coach?.end(); this.coach = null; this.trouble = "";
-    for (let u = 0; u < 192; u++) this.gain[u] = kind === "mine" ? this.mine[u] : +!(kind === "key" ? LAB.wound.includes(u) : LAB.rank[u] >= (kind === "half" ? 96 : 144));
+    for (let u = 0; u < 192; u++) this.gain[u] = kind === "mine" ? this.mine[u] : +!(kind === "key" ? LAB.wound.includes(u) : this.rank[u] >= (kind === "half" ? 96 : 144));
     this.apply(); this.grow();
   }
   async learn() { // keep training until told to stop; every few seconds tick() plants a tree from the newest weights
@@ -123,10 +125,10 @@ class Lab {
     this.base = w; this.apply(); this.grow(); this.trial.n = this.curve.length;
   }
   graph() { // the practice error of every update, and how each planted tree turned out
-    const n = this.curve.length, N = Math.max(300, Math.ceil(n / 100) * 100), top = 2.4, W = 376, H = 150, X = i => 22 + i / N * (W - 32), Y = e => 8 + (1 - Math.min(e, top) / top) * (H - 30), goal = this.goal, line = Y(goal.under), last = this.plants[this.plants.length - 1];
+    const n = this.curve.length, N = Math.max(300, Math.ceil(n / 100) * 100), top = 2.4, W = 376, H = 150, X = i => 22 + i / N * (W - 32), Y = e => 8 + (1 - Math.min(e, top) / top) * (H - 30), goal = this.goal, line = Y(limit(goal.under)), last = this.plants[this.plants.length - 1];
     let ema = 0, d = ""; const every = Math.max(1, Math.floor(n / 180)); this.curve.forEach((e, i) => { ema = i ? ema + (Math.min(e, 3) - ema) * .1 : Math.min(e, 3); if (i % every === 0) d += `${d ? "L" : "M"}${X(i + 1).toFixed(1)} ${Y(ema).toFixed(1)}`; });
     this.say("live-chart", `<g class="grid">${AXIS(W, Y)}${[0, .5, 1].map(f => `<text x="${X(f * N)}" y="${H - 5}" text-anchor="${["start", "middle", "end"][f * 2]}">${f * N}${f ? "" : " updates"}</text>`).join("")}</g>
-      <path class="aim" d="M22 ${line}H${W - 10}"/><text x="${W - 10}" y="${line + 14}" text-anchor="end">goal ${goal.under.toFixed(2)}</text>
+      <path class="aim" d="M22 ${line}H${W - 10}"/><text x="${W - 10}" y="${line + 14}" text-anchor="end">goal ${limit(goal.under).toFixed(2)}</text>
       <path class="ref" d="${d}"/><path class="now" d="${this.plants.map((p, i) => `${i ? "L" : "M"}${X(p.n).toFixed(1)} ${Y(p.e).toFixed(1)}`).join("")}"/>${this.plants.map((p, i, a) => `<circle class="dot" cx="${X(p.n)}" cy="${Y(p.e)}" r="${i === a.length - 1 ? 7 : 4.5}"/>`).join("")}`);
     this.say("live-at", this.trouble || (n ? `<b>${n} updates</b> in ${Math.round(this.spent)} s. ${last && last.n ? `Last tree planted: error ${last.e > 99 ? "99+" : last.e.toFixed(2)}.` : "Planting a tree soon."}` : "Dots: planted trees. Faint line: error in practice."));
   }
@@ -140,11 +142,12 @@ class Lab {
   }
   async turn(tab) { // switch between taking it apart and watching it learn
     this.stop(); if (tab === "training") await this.fetch("training.js"); if (tab === "live") await this.fetch("trainer.js");
-    if (this.tab === "units" && tab === "live" && this.muted) { this.mine = this.gain.map(g => +(g !== 0)); WOUNDS.mine = `Yours (${this.muted})`; }
+    const brought = this.tab === "units" && tab === "live" && this.muted > 0;
+    if (brought) { this.mine = this.gain.map(g => +(g !== 0)); WOUNDS.mine = `Yours (${this.muted})`; }
     if (tab !== "live") { this.coach?.end(); this.coach = null; }
     this.tab = tab; this.gain.fill(1); this.noise = 0; this.bits = 32; this.touchedUnit = false; for (const k of TABS) { $("lab-" + k).hidden = k !== tab; $("tab-" + k).setAttribute("aria-selected", k === tab); $("tab-" + k).tabIndex = k === tab ? 0 : -1; }
     if (tab === "units") { this.base = WEIGHTS; this.apply(); if (this.app.frozen || this.app.tree.count > 9000 || this.app.tree.count < 3000) this.grow(); }
-    else if (tab === "live") this.hurt(this.mine && this.wound !== "mine" && WOUNDS.mine ? "mine" : this.goal.wound);
+    else if (tab === "live") this.hurt(brought ? "mine" : this.goal.wound);
     else if (this.goal.enter) this.goal.enter(this); else this.scrub("clean", this.at || Math.floor(RUNS.clean.steps.length / 2), true);
   }
   chart() {
@@ -200,7 +203,7 @@ class Lab {
     for (let u = 0; u < 192; u++) {
       const x = (u % COLS + .5) * k, y = (Math.floor(u / COLS) + .5) * k, off = this.gain[u] === 0, r = k * (.11 + .33 * Math.sqrt(clamp(this.work[u] / this.peak, 0, 1)));
       g.beginPath(); g.arc(x, y, off ? k * .16 : r, 0, 7); g.globalAlpha = off ? .75 : 1;
-      const dim = tip && !tip(LAB.rank[u]) ? .2 : 1; g.globalAlpha *= dim;
+      const dim = tip && !tip(this.rank[u]) ? .2 : 1; g.globalAlpha *= dim;
       if (off) { g.stroke(); g.beginPath(); g.moveTo(x - k * .26, y + k * .26); g.lineTo(x + k * .26, y - k * .26); g.stroke(); } else { g.fillStyle = this.tint[u]; g.fill(); g.globalAlpha = .35 * dim; g.stroke(); }
       if (u === this.shownUnit && (this.hover >= 0 || this.touchedUnit || document.activeElement === c && c.matches(":focus-visible"))) { g.globalAlpha = 1; g.beginPath(); g.roundRect(x - k * .47, y - k * .47, k * .94, k * .94, k * .3); g.stroke(); }
     }
