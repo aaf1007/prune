@@ -69,3 +69,5 @@ The weights on the page are run `a` at step 4,850. That run was warm-started fro
 ## Prior work
 
 The method comes from [Growing Neural Cellular Automata](https://distill.pub/2020/growing-ca/) (Mordvintsev, Randazzo, Niklasson, Levin, 2020) and its 3D extension, [Growing 3D Artefacts and Functional Machines with Neural Cellular Automata](https://arxiv.org/abs/2103.08737) (Sudhakaran et al., 2021).
+
+The typeface is [Zen Maru Gothic](https://fonts.google.com/specimen/Zen+Maru+Gothic) (SIL Open Font License, `web/fonts/OFL.txt`).
