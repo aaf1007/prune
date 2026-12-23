@@ -109,7 +109,7 @@ def iterate(i):
     others = [k for k in range(B) if k != s0 * PER]; rng.shuffle(others)
     if i > 600: x[others[0]] = pool[(season_of[others[0]] + rng.integers(1, SEASONS)) % SEASONS][rng.integers(A.pool)]; old[others[0]] = 0
     for k in others[1:3]: x[k] = cut(x[k], rng); old[k] = 0
-    for k in [s0 * PER] + others[4:5] * (i % 2 and f < .4): x[k] = young(season_of[k], rng); old[k] = 0
+    for k in [s0 * PER] * (f < .5 or i % 4 == i // 4 % 4) + others[4:5] * (i % 2 and f < .4): x[k] = young(season_of[k], rng); old[k] = 0
     T = int(rng.choice([12, 20, 28] if f < .4 else [20, 32, 48] if f < .75 else [32, 48, 64]))
     at = np.concatenate([b * CELLS + t[0] for b, t in enumerate(x)]).astype(np.uint32); val = np.concatenate([t[1] for t in x]).astype(np.float32)
     X = mx.zeros((B * CELLS, CH)).at[mx.array(at)].add(mx.array(val)).reshape(B, CELLS, CH)
