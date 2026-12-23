@@ -21,6 +21,8 @@ There are four goals: flood the tray by muting a single unit, stunt a tree with 
 
 ### Train it
 
+![Left: two units switched off and the tree has exploded. Right: the same network after 34 seconds of training in the page](media/lab-train.jpg)
+
 Switch off two key units, or a quarter or half of the network, and the tree falls apart. Then press Start training and watch it learn to grow again without them. This is real training, not a recording: gradient descent with backpropagation through 12 to 20 steps of the automaton, on your own graphics chip (`web/trainer.js`). Every few seconds a new tree is planted from the newest weights, so you see what the network knows so far.
 
 On an M3 Pro it makes about ten updates a second, and a broken tree is recognisable again in 10 to 20 seconds. The learning rate is yours to set, and it matters: in tests on the two-unit damage, 0.005 never settled, 0.001 bounced around, 0.0001 did best, and 0.00001 barely moved. You can also bring your own damage over from the first tab.
