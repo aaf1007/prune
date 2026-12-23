@@ -19,6 +19,6 @@ for run in sys.argv[1:] or ALL:
         z = mx.load(f); i = str(int(os.path.basename(f)[:5])); m.update(tree_unflatten([(k[5:], v.astype(mx.float32)) for k, v in z.items() if k.startswith("mean.")]))
         if i not in seen: e, c = measure(); seen[i] = [e.round(3).tolist(), c.tolist()]; print(run, i, *seen[i], flush=True)
         steps.append(int(i)); err.append(seen[i][0]); cells.append(seen[i][1]); w.append(m.flat().astype("<f2"))
-    json.dump(seen, open(kept, "w")); out[run] = {"steps": steps, "error": err, "cells": cells, "weights": base64.b64encode(np.stack(w).tobytes()).decode()}
-s = "// The network as it was at points during training. train/snapshots.py writes this file.\nconst RUNS = " + json.dumps(out, separators=(",", ":")) + ";\n"
-open("../web/training.js", "w").write(s); print({k: len(v["steps"]) for k, v in out.items()}, len(s) // 1024, "KB")
+    json.dump(seen, open(kept, "w")); out[run] = {"steps": steps, "error": err, "cells": cells}; b = base64.b64encode(np.stack(w).tobytes()).decode()
+    open(f"../web/run-{run}.js", "w").write(f"// Weights at {len(steps)} points in this run (float16, base64). train/snapshots.py writes this file.\nRUNS.{run}.weights = \"{b}\";\n"); print(run, len(steps), "points,", len(b) // 1024, "KB")
+open("../web/training.js", "w").write("// How each training run went. train/snapshots.py writes this file.\nconst RUNS = " + json.dumps(out, separators=(",", ":")) + ";\n")

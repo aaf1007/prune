@@ -39,12 +39,15 @@ button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .film header,.film footer{display:none}
 #lab{position:fixed;right:16px;top:16px;bottom:16px;width:416px;padding:10px 20px 0;border-radius:26px;background:var(--ink);color:var(--bg);overflow-y:auto;display:flex;flex-direction:column;gap:9px;font-size:15px;line-height:1.35;transition:color .9s,background .9s;overscroll-behavior:contain}
 #lab[hidden],#lab [hidden]{display:none}
-#lab h2{margin:0;font-weight:900;font-size:26px;letter-spacing:-.03em}#lab h3{margin:1px 0 3px;font-weight:900;font-size:21px;letter-spacing:-.02em}#lab p{margin:0}#lab small{font-size:14px}
-#lab .top{display:flex;align-items:center;gap:18px}#lab dl{display:flex;gap:16px;margin:0 0 0 auto}#lab dl div{display:flex;gap:6px;align-items:baseline}#lab dd{margin:0;font-weight:900;font-size:18px;font-variant-numeric:tabular-nums;min-width:2.2em}
+#lab h3{margin:1px 0 3px;font-weight:900;font-size:21px;letter-spacing:-.02em}#lab p{margin:0}#lab small{font-size:14px}
+#lab .top{display:flex;align-items:center;justify-content:space-between;margin:0 -10px}#lab .top [role=tab]{padding:0 12px;white-space:nowrap}#lab .top>div{display:flex;gap:2px}#lab [aria-selected=true]{background:color-mix(in srgb,var(--bg) 22%,transparent)}#lab .read{display:flex;justify-content:space-between;gap:12px}#lab dl{display:flex;gap:12px;margin:0;flex:none}
+#lab section{display:flex;flex-direction:column;gap:9px;flex:1 0 auto}#lab dl div{display:flex;gap:6px;align-items:baseline}#lab dd{margin:0;font-weight:900;font-size:15px;font-variant-numeric:tabular-nums;}
 #lab button{min-height:40px;border-radius:20px;padding:0 15px;font-size:15px}#lab button:hover{background:color-mix(in srgb,var(--bg) 16%,transparent)}#lab :focus-visible{outline:3px solid var(--bg);outline-offset:2px}
-#lab-close{margin-right:-10px}
 #lab .bar{height:6px;border-radius:3px;background:color-mix(in srgb,var(--bg) 25%,transparent);margin:8px 0 5px;overflow:hidden}#lab-bar{display:block;height:100%;background:var(--bg);transform-origin:0 0;transition:transform .25s}
 #lab .goal{position:relative}#lab .turn{position:absolute;right:-10px;top:0;display:flex;gap:2px}#lab-hint[aria-pressed=true]{background:color-mix(in srgb,var(--bg) 22%,transparent);color:inherit}#lab-state{min-height:1.35em}
+#lab .plot{position:relative}#lab svg{display:block;width:100%;overflow:visible}#lab svg text{font:500 13px "Zen Maru Gothic",system-ui,sans-serif;fill:var(--bg)}#lab svg path{fill:none;stroke:var(--bg);stroke-linejoin:round;stroke-linecap:round}#lab .grid path{opacity:.22}#lab .grid text{opacity:.8}#lab .ref{stroke-width:2;opacity:.45}#lab svg .now{stroke-width:2.5}#lab .hair{opacity:.5}#lab svg .aim{stroke-dasharray:2 5;opacity:.7}#lab #lab-close{padding:0;width:40px;justify-content:center;flex:none}#lab #lab-close svg{width:14px;height:14px}#lab #lab-close path{stroke-width:2.4}#lab-live>p{min-height:1.35em}#lab .dot,#lab .ghost{fill:var(--bg);stroke:var(--ink);stroke-width:2}#lab .ghost{opacity:.7}
+#lab-scrub{position:absolute;inset:0 0 auto auto;width:96.8%!important;height:86%!important;opacity:0;cursor:ew-resize!important}#lab .plot:has(:focus-visible){outline:3px solid var(--bg);outline-offset:4px;border-radius:10px}
+#lab .picks{display:flex;flex-wrap:wrap;gap:6px}#lab .picks button{background:color-mix(in srgb,var(--bg) 13%,transparent)}#lab .picks [aria-pressed=true]{background:var(--bg);color:var(--ink)}#lab-run{min-height:2.7em}
 #lab .go,#lab-grow{background:var(--bg);color:var(--ink)}#lab .go:hover,#lab-grow:hover{background:color-mix(in srgb,var(--bg) 85%,var(--ink))!important}
 #lab-grid{width:100%;aspect-ratio:16/12;flex:none;touch-action:none;cursor:pointer;border-radius:10px}
 #lab-unit{min-height:2.7em}

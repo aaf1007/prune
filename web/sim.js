@@ -34,21 +34,41 @@ void look(ivec3 c,out vec4 p[20]){ // the 3x3x3 neighbourhood through five fixed
   }
 }
 `;
-const STEP_FS = GRID_GLSL + NET_GLSL + `
+// One step is two passes. Looking: each filter's view of the neighbourhood goes into its own band of a tall texture.
+// Thinking: the network reads those back a few at a time. Doing both at once runs a chip out of registers and is several times slower.
+const TURN_GLSL = GRID_GLSL + `
 uniform uint tick;uniform bool every;
 uint pcg(uint v){uint s=v*747796405u+2891336453u;uint w=((s>>((s>>28u)+4u))^s)*277803737u;return(w>>22u)^w;}
+bool sits(ivec3 c){return !every&&(pcg(uint(c.z*G.y*G.x+c.y*G.x+c.x)+pcg(tick))&1u)==0u;} // each step, a random half of the cells sit out
+`;
+const LOOK_FS = TURN_GLSL + `
+void main(){
+  ivec2 t=ivec2(gl_FragCoord.xy);int f=t.y/${AH};t.y-=f*${AH};ivec3 c=cellOf(t);
+  o0=o1=o2=o3=vec4(0);
+  if(sits(c)||!alive(c))return;
+  if(f==0){o0=texelFetch(s0,t,0);o1=texelFetch(s1,t,0);o2=texelFetch(s2,t,0);o3=texelFetch(s3,t,0);return;}
+  const float S[3]=float[3](.25,.5,.25),D[3]=float[3](-.5,0.,.5);
+  for(int z=0;z<3;z++)for(int y=0;y<3;y++)for(int x=0;x<3;x++){
+    float w=f==1?S[z]*S[y]*D[x]:f==2?S[z]*D[y]*S[x]:f==3?D[z]*S[y]*S[x]:S[z]*S[y]*S[x]-(x==1&&y==1&&z==1?1.:0.);
+    ivec3 n=c+ivec3(x,y,z)-1;if(w==0.||!inside(n))continue;
+    ivec2 q=texelOf(n);o0+=w*texelFetch(s0,q,0);o1+=w*texelFetch(s1,q,0);o2+=w*texelFetch(s2,q,0);o3+=w*texelFetch(s3,q,0);
+  }
+}`;
+const STEP_FS = TURN_GLSL + NET_GLSL + `
+uniform sampler2D p0,p1,p2,p3;
 void main(){
   ivec2 t=ivec2(gl_FragCoord.xy);ivec3 c=cellOf(t);
   o0=o1=o2=o3=vec4(0);
   if(!alive(c))return;
   o0=texelFetch(s0,t,0);o1=texelFetch(s1,t,0);o2=texelFetch(s2,t,0);o3=texelFetch(s3,t,0);
-  uint id=uint(c.z*G.y*G.x+c.y*G.x+c.x);
-  if(!every&&(pcg(id+pcg(tick))&1u)==0u)return; // each step, a random half of the cells sit out
-  vec4 p[20];look(c,p);
+  if(sits(c))return;
   vec4 d[4];for(int i=0;i<4;i++)d[i]=vec4(0);
   for(int i=0;i<12;i++){
     vec4 e=bias[i],f=bias[i+12],g=bias[i+24],h=bias[i+36];
-    for(int j=0;j<20;j++){int q=i*20+j;e+=wa[q]*p[j];f+=wb[q]*p[j];g+=wc[q]*p[j];h+=wd[q]*p[j];}
+    for(int j=0;j<5;j++){
+      ivec2 u=t+ivec2(0,j*${AH});vec4 a=texelFetch(p0,u,0),b=texelFetch(p1,u,0),k=texelFetch(p2,u,0),l=texelFetch(p3,u,0);int q=i*20+j*4;
+      e+=wa[q]*a+wa[q+1]*b+wa[q+2]*k+wa[q+3]*l;f+=wb[q]*a+wb[q+1]*b+wb[q+2]*k+wb[q+3]*l;g+=wc[q]*a+wc[q+1]*b+wc[q+2]*k+wc[q+3]*l;h+=wd[q]*a+wd[q+1]*b+wd[q+2]*k+wd[q+3]*l;
+    }
     e=max(e,0.);f=max(f,0.);g=max(g,0.);h=max(h,0.);
     for(int k=0;k<4;k++){int q=k*48+i;d[k]+=w2[q]*e+w2[q+12]*f+w2[q+24]*g+w2[q+36]*h;}
   }
@@ -88,12 +108,13 @@ void main(){
 class Sim {
   constructor(weights) {
     const F32 = FLOAT_OK;
-    this.stepP = program(TRI, STEP_FS, "step"); this.maskP = program(TRI, MASK_FS, "mask"); this.packP = program(TRI, PACK_FS, "pack");
+    this.lookP = program(TRI, LOOK_FS, "look"); this.stepP = program(TRI, STEP_FS, "step"); this.maskP = program(TRI, MASK_FS, "mask"); this.packP = program(TRI, PACK_FS, "pack");
     this.fmt = [F32 ? gl.RGBA32F : gl.RGBA16F, gl.RGBA, gl.FLOAT];
     this.sets = [0, 1].map(() => {
       const tex = [0, 1, 2, 3].map(() => texture(AW, AH, this.fmt[0], this.fmt[1], F32 ? gl.FLOAT : gl.HALF_FLOAT));
       return { tex, fbo: framebuffer(tex) };
     });
+    this.seen = [0, 1, 2, 3].map(() => texture(AW, AH * 5, this.fmt[0], this.fmt[1], F32 ? gl.FLOAT : gl.HALF_FLOAT)); this.seenFbo = framebuffer(this.seen);
     this.packTex = texture(AW, AH, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE); this.packFbo = framebuffer([this.packTex]);
     this.killData = new Uint8Array(AW * AH); this.killDirty = false;
     this.killTex = texture(AW, AH, gl.R8, gl.RED, gl.UNSIGNED_BYTE, gl.NEAREST, this.killData);
@@ -131,8 +152,8 @@ class Sim {
       gl.bindTexture(gl.TEXTURE_2D, this.sets[0].tex[k]); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, AW, AH, gl.RGBA, gl.FLOAT, d);
     }
   }
-  run(prog, src, fbo) {
-    gl.useProgram(prog.p); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, AW, AH);
+  run(prog, src, fbo, bands = 1) {
+    gl.useProgram(prog.p); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, AW, AH * bands);
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
     src.tex.forEach((t, i) => { if (prog.u["s" + i]) bindTex(i, t, prog.u["s" + i]); });
   }
@@ -140,9 +161,12 @@ class Sim {
   step(n = 1) {
     const [a, b] = this.sets;
     for (let i = 0; i < n; i++) {
-      this.run(this.stepP, a, b.fbo);
-      gl.uniform1ui(this.stepP.u.tick, this.tick++); gl.uniform1i(this.stepP.u.every, this.every);
-      fullscreen();
+      for (const [prog, fbo, bands] of [[this.lookP, this.seenFbo, 5], [this.stepP, b.fbo, 1]]) {
+        this.run(prog, a, fbo, bands); gl.uniform1ui(prog.u.tick, this.tick); gl.uniform1i(prog.u.every, this.every);
+        if (prog === this.stepP) this.seen.forEach((t, k) => bindTex(4 + k, t, prog.u["p" + k]));
+        fullscreen();
+      }
+      this.tick++;
       this.mask(b, a);
     }
   }

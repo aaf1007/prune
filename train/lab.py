@@ -22,9 +22,10 @@ if not os.path.exists(cache) or os.path.getmtime(cache) < os.path.getmtime(f"run
     for u in range(HID): w = W2.copy(); w[:, u] = 0; out.append(score(w))
     np.save(cache, np.array(out)); print("whole network", score(W2))
 alone = np.load(cache); order = np.argsort(-alone[:, 0]); print("worst to lose:", [(int(u), round(float(alone[u, 0]), 2), int(alone[u, 1])) for u in order[:16]])
+wound = [int(order[0]), int(np.argmin(alone[:, 1]))]; print("wound", wound)  # one unit that floods the tray when lost, one that stunts the tree
 rank = np.empty(HID, int); rank[order] = np.arange(HID)
 
 b64 = lambda a: base64.b64encode(a.tobytes()).decode()
-lab = {"solid": b64(np.packbits(on.ravel(), bitorder="little")), "colour": b64(np.clip(t[on][:, :3] * 255 + .5, 0, 255).astype(np.uint8)), "listens": listens.tolist(), "rank": rank.tolist()}
+lab = {"solid": b64(np.packbits(on.ravel(), bitorder="little")), "colour": b64(np.clip(t[on][:, :3] * 255 + .5, 0, 255).astype(np.uint8)), "listens": listens.tolist(), "rank": rank.tolist(), "wound": wound}
 s = "// The target trees and per-unit measurements for the Lab. train/lab.py writes this file.\nconst LAB = " + json.dumps(lab, separators=(",", ":")) + ";\n"
 open("../web/labdata.js", "w").write(s); print(len(s) // 1024, "KB")
